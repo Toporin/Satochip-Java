@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This file covers the whole repository. Entries before 0.3.4 describe `satochip-lib` only, which is
 where this changelog previously lived.
 
+## [0.3.8]:
+
+New Seedkeeper secret formats (Seedkeeper-agent, Satochip-Utils, pysatochip 0.18.10).
+
+* **Raw label bytes in `SeedkeeperSecretHeader`.** New field `labelBytes` holds the label as stored on
+  the card, and `getHeaderBytes()` now uses it. Some labels are binary (credit card, identity,
+  password with metadata) and were corrupted by the String round trip, which also broke the encrypted
+  import of such secrets during a backup. `label` is now for display only. A new constructor takes the
+  label as `byte[]`. The label size byte is read unsigned, and constructors reject labels over 127 bytes.
+* **Password label with metadata.** `SeedkeeperPasswordLabel` encodes and decodes the label of a
+  Password secret with subtype `SUBTYPE_LABEL_WITH_META` (0x01):
+  `[descriptor_size | descriptor | login_size | login | url_size | url]`. For such headers, `label` is
+  the non-empty fields joined with `|`, as in pysatochip.
+* **New secret types** `SeedkeeperSecretType.CREDIT_CARD` (0xC2) and `IDENTITY` (0xC3).
+* **Master password derivation.** `seedkeeperDeriveMasterPassword(sid, salt)` (INS 0xAF) returns the
+  64 bytes of `HMAC-SHA512(salt, master_password)` computed by the card, after checking their
+  signature against the authentikey.
+* Unit tests for `satochip-lib` (JUnit 4): `./gradlew :satochip-lib:test`.
+
 ## [0.3.7]:
 
 Changes for the Nunchuk integration (PR #6).

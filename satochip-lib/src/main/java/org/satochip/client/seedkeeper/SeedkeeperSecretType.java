@@ -15,7 +15,9 @@ public enum SeedkeeperSecretType {
     CERTIFICATE((byte) 0xA0),
     SECRET_2FA((byte) 0xB0),
     DATA((byte) 0xC0),
-    WALLET_DESCRIPTOR((byte) 0xC1);
+    WALLET_DESCRIPTOR((byte) 0xC1),
+    CREDIT_CARD((byte) 0xC2),
+    IDENTITY((byte) 0xC3);
 
     private final byte value;
 

@@ -26,6 +26,8 @@ dependencies {
     // depend on bcprov-jdk15to18, so with the same artifactId Gradle simply keeps the newest
     // version and consumers need no exclusions. It also still covers Java 8 / Android.
     api 'org.bouncycastle:bcprov-jdk15to18:1.86'
+
+    testImplementation 'junit:junit:4.13.2'
 }
 
 publishing {

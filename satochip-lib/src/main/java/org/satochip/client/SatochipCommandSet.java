@@ -3120,6 +3120,66 @@ public class SatochipCommandSet {
     }
 
     /**
+     * Derives data from a Seedkeeper master password secret ({@link SeedkeeperSecretType#MASTER_PASSWORD}).
+     *
+     * <p>The card computes {@code HMAC-SHA512(key = salt, message = master_password)} and signs the
+     * result with its authentikey. The signature is verified here: the derived bytes are never
+     * returned unchecked. Each derivation increments the export counter of the secret.</p>
+     *
+     * <p>Derivation requires a PIN-verified session, and a master password whose export rights
+     * allow plaintext export ({@code 0x01}): otherwise the card returns {@code 0x9C31}.</p>
+     *
+     * @param sid the secret id of the master password
+     * @param salt the HMAC key, 1 to 128 bytes
+     * @return the 64 derived bytes
+     * @throws APDUException if the card returns an error status word, e.g. 0x9C31 (derivation not
+     *         allowed by the export rights), 0x9C08 (secret not found) or 0x6D00 (not supported)
+     * @throws IllegalArgumentException if the salt size is invalid
+     * @throws RuntimeException if the response is malformed or its signature does not match the authentikey
+     */
+    public byte[] seedkeeperDeriveMasterPassword(int sid, byte[] salt) throws APDUException {
+        logger.fine("SATOCHIPLIB: seedkeeperDeriveMasterPassword");
+        if (salt == null || salt.length == 0 || salt.length > 128) {
+            throw new IllegalArgumentException("Wrong salt size: " + (salt == null ? 0 : salt.length) + " (1 to 128 bytes)");
+        }
+        // the response signature is checked below, which needs the authentikey
+        byte[] pubkey = getAuthentikey();
+
+        byte[] data = new byte[3 + salt.length];
+        data[0] = (byte) (sid >> 8);
+        data[1] = (byte) (sid & 0xFF);
+        data[2] = (byte) salt.length;
+        System.arraycopy(salt, 0, data, 3, salt.length);
+
+        APDUCommand plainApdu = new APDUCommand(0xB0, INS_DERIVE_SEEDKEEPER_MASTER_PASSWORD, 0x01, 0x00, data);
+        logger.fine("SATOCHIPLIB: C-APDU seedkeeperDeriveMasterPassword: " + describe(plainApdu));
+        APDUResponse respApdu = this.cardTransmit(plainApdu);
+        logger.fine("SATOCHIPLIB: R-APDU seedkeeperDeriveMasterPassword: sw=" + respApdu.getSw()); // never log derived data
+        respApdu.checkOK();
+
+        // response: [size(2b) | derived_data | sig_size(2b) | sig]
+        byte[] response = respApdu.getData();
+        if (response.length < 2) {
+            throw new RuntimeException("Wrong response length: " + response.length);
+        }
+        int derivedSize = ((response[0] & 0xFF) << 8) + (response[1] & 0xFF);
+        int offset = 2 + derivedSize;
+        if (response.length < offset + 2) {
+            throw new RuntimeException("Wrong response length: " + response.length);
+        }
+        int sigSize = ((response[offset] & 0xFF) << 8) + (response[offset + 1] & 0xFF);
+        if (response.length < offset + 2 + sigSize) {
+            throw new RuntimeException("Wrong response length: " + response.length);
+        }
+        byte[] signedData = Arrays.copyOfRange(response, 0, offset);
+        byte[] sig = Arrays.copyOfRange(response, offset + 2, offset + 2 + sigSize);
+        if (!parser.verifySig(signedData, sig, pubkey)) {
+            throw new RuntimeException("seedkeeperDeriveMasterPassword: signature does not match the authentikey");
+        }
+        return Arrays.copyOfRange(response, 2, offset);
+    }
+
+    /**
      * Permanently deletes a secret from the SeedKeeper.
      *
      * <p>This method removes a secret and all its associated metadata from the

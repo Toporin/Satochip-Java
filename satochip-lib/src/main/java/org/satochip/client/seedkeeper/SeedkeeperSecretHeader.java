@@ -18,7 +18,15 @@ public class SeedkeeperSecretHeader {
     public byte useCounter;
 //    public byte rfu2;
     public byte[] fingerprintBytes;
+    /**
+     * Label for display. For most types this is the UTF-8 decoding of {@link #labelBytes}; for a
+     * Password with subtype {@link SeedkeeperPasswordLabel#SUBTYPE_LABEL_WITH_META}, the non-empty
+     * fields joined with '|'. Labels of some types (e.g. credit card, identity) are binary, so this
+     * string may be lossy: it is never used to build the header sent to the card.
+     */
     public String label;
+    /** Raw label bytes, as stored on the card. This is the source of truth, see {@link #getHeaderBytes()}. */
+    public byte[] labelBytes;
 
     public SeedkeeperSecretHeader(
             int sid,
@@ -33,6 +41,31 @@ public class SeedkeeperSecretHeader {
             byte[] fingerprintBytes,
             String label
     ) {
+        this(sid, type, subtype, origin, exportRights, nbExportPlaintext, nbExportEncrypted, useCounter,
+                fingerprintBytes, label.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Creates a header with a raw (possibly binary) label.
+     *
+     * @param labelBytes the label bytes, at most 127 bytes
+     */
+    public SeedkeeperSecretHeader(
+            int sid,
+            SeedkeeperSecretType type,
+            byte subtype,
+            SeedkeeperSecretOrigin origin,
+            SeedkeeperExportRights exportRights,
+            byte nbExportPlaintext,
+            byte nbExportEncrypted,
+            byte useCounter,
+            byte[] fingerprintBytes,
+            byte[] labelBytes
+    ) {
+        if (labelBytes.length > SeedkeeperPasswordLabel.MAX_LABEL_SIZE) {
+            throw new IllegalArgumentException("Label too long: " + labelBytes.length + " bytes (max "
+                    + SeedkeeperPasswordLabel.MAX_LABEL_SIZE + ")");
+        }
         this.sid = sid;
         this.type = type;
         this.subtype = subtype;
@@ -43,7 +76,8 @@ public class SeedkeeperSecretHeader {
         this.useCounter = useCounter;
 //        this.rfu2 = rfu2;
         this.fingerprintBytes = fingerprintBytes;
-        this.label = label;
+        this.labelBytes = labelBytes.clone();
+        this.label = displayLabel(type, subtype, this.labelBytes);
     }
 
     public SeedkeeperSecretHeader(byte[] response) throws Exception {
@@ -63,16 +97,35 @@ public class SeedkeeperSecretHeader {
         useCounter = response[7];
         fingerprintBytes = Arrays.copyOfRange(response, 8, 12);
 //        rfu2 = response[13];
-        int labelSize = response[14];
+        int labelSize = response[14] & 0xFF;
         if (responseLength < SeedkeeperSecretHeader.HEADER_SIZE + 2 + labelSize) {
             throw new Exception("wrongResponseLength: " + responseLength + " " + SeedkeeperSecretHeader.HEADER_SIZE + 2 + labelSize);
         }
-        byte[] labelBytes = Arrays.copyOfRange(response, 15, 15 + labelSize);
-        label = new String(labelBytes, StandardCharsets.UTF_8);
+        labelBytes = Arrays.copyOfRange(response, 15, 15 + labelSize);
+        label = displayLabel(type, subtype, labelBytes);
     }
 
+    /**
+     * Builds the display string of a label.
+     * The dispatch must be on type/subtype: the size bytes of a structured label are valid ASCII,
+     * so a plain UTF-8 decoding would not fail on it.
+     */
+    private static String displayLabel(SeedkeeperSecretType type, byte subtype, byte[] labelBytes) {
+        if (SeedkeeperPasswordLabel.isPasswordWithLabelMeta(type, subtype)) {
+            try {
+                return SeedkeeperPasswordLabel.decode(labelBytes).toDisplayString();
+            } catch (IllegalArgumentException e) {
+                // malformed structured label: show it as plain text below
+            }
+        }
+        return new String(labelBytes, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Header bytes as sent to the card on import. The label comes from {@link #labelBytes}
+     * (not from {@link #label}), so binary labels and encrypted backups are kept byte for byte.
+     */
     public byte[] getHeaderBytes() {
-        byte[] labelBytes = label.getBytes(StandardCharsets.UTF_8);
         byte labelSize = (byte) labelBytes.length;
         byte[] headerBytes = new byte[] {
                 type.getValue(),
